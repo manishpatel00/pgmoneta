@@ -2,7 +2,7 @@
 
 # pgmoneta-muse (beta)
 
-pgmoneta-muse is pgmoneta's backup migrator. It currently supports migrating backups and WAL segments from pgbackrest.
+pgmoneta-muse is pgmoneta's backup migrator. It currently supports migrating backups and WAL segments from pgbackrest and WAL-G.
 
 ## Migration from pgbackrest
 pgmoneta-muse currently supports migrating file level incremental backups and full backups to pgmoneta. 
@@ -45,3 +45,21 @@ source_tool = pgbackrest
 source_data_dir = /home/haoranzhang/workspace/pgbackrest_repo
 source_wal_dir = /home/haoranzhang/workspace/pgbackrest_repo/18-1
 ```
+
+## Migration from WAL-G
+
+Use a local WAL-G repository containing a named full PostgreSQL 15 or later backup and its archived WAL. Install the PostgreSQL version of the `wal-g` executable on the migrator's `PATH`. Use the repository root as `source_data_dir`.
+
+```ini
+[muse]
+source_tool = wal-g
+source_data_dir = /srv/wal-g/primary
+```
+
+```sh
+pgmoneta-muse -c pgmoneta.conf -s primary -b base_000000010000000000000007
+```
+
+Muse reads the full backup's WAL-G completion metadata and fetches each segment needed for recovery into the backup. The pgmoneta label uses the UTC backup start time. A missing segment fails the import before the backup becomes visible. An existing backup with the same label is preserved.
+
+This mode supports a single timeline and the default tablespace layout. Incremental chains, tablespace relocation and migration of WAL beyond the end of the backup are outside its scope.
