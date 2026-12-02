@@ -375,7 +375,7 @@ extract_tar(char* archive_path, char* data, int compression, uint64_t expected_s
    {
       mode_t type = archive_entry_filetype(entry);
       la_int64_t entry_size = archive_entry_size(entry);
-      if (type != AE_IFREG && type != AE_IFDIR)
+      if ((type != AE_IFREG && type != AE_IFDIR) || archive_entry_hardlink(entry) != NULL)
       {
          goto done;
       }
@@ -421,7 +421,8 @@ extract_tar(char* archive_path, char* data, int compression, uint64_t expected_s
          la_ssize_t bytes;
          while ((bytes = archive_read_data(archive, buffer, sizeof(buffer))) > 0)
          {
-            if (write_all(fd, buffer, (size_t)bytes))
+            if ((uint64_t)bytes > (uint64_t)entry_size - written ||
+                write_all(fd, buffer, (size_t)bytes))
             {
                goto done;
             }
