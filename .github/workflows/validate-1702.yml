@@ -1,0 +1,29 @@
+name: Validate manifest review fixes
+on:
+  push:
+    branches: [codex/validate-1702-review]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - name: Dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y cmake gcc make libev-dev libssl-dev libsystemd-dev zlib1g-dev libzstd-dev liblz4-dev libssh-dev libbz2-dev libarchive-dev libyaml-dev libncurses-dev check python3-docutils
+          python3 -m venv /tmp/manifest-format
+          /tmp/manifest-format/bin/pip install 'clang-format>=21,<22'
+      - name: Formatting and whitespace
+        run: |
+          /tmp/manifest-format/bin/clang-format --version
+          /tmp/manifest-format/bin/clang-format --dry-run --Werror src/libpgmoneta/manifest.c src/libpgmoneta/wf_hot_standby.c src/libpgmoneta/wf_link.c test/testcases/test_manifest.c
+          git diff --check HEAD^ HEAD
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DDOCS=FALSE
+          cmake --build build --target pgmoneta-bin pgmoneta-test --parallel 4
+      - name: Manifest regression tests
+        run: timeout 120 ./build/test/pgmoneta-test -m manifest
