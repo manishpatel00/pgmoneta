@@ -10,6 +10,8 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 3
       - name: Dependencies
         run: |
           sudo apt-get update -qq
@@ -20,7 +22,7 @@ jobs:
         run: |
           /tmp/manifest-format/bin/clang-format --version
           /tmp/manifest-format/bin/clang-format --dry-run --Werror src/libpgmoneta/manifest.c src/libpgmoneta/wf_hot_standby.c src/libpgmoneta/wf_link.c test/testcases/test_manifest.c
-          git diff --check HEAD^ HEAD
+          git diff --check 07445dd02eff601cb05453a5b0943cb38b651ed8 HEAD
       - name: Build
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DDOCS=FALSE
