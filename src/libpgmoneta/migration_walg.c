@@ -49,6 +49,8 @@
 #include <unistd.h>
 #include <vfile.h>
 
+#define MAX_WAL_SEGMENT_SIZE (UINT64_C(1) << 30)
+
 static char*
 string_field(struct json* json, char* key)
 {
@@ -79,6 +81,59 @@ struct tar_part
    char* path;
    unsigned int number;
 };
+
+struct bounded_vfile
+{
+   struct vfile super;
+   struct vfile* destination;
+   uint64_t written;
+   uint64_t limit;
+};
+
+static int
+bounded_vfile_write(struct vfile* vfile, void* buffer, size_t size, bool last_chunk)
+{
+   struct bounded_vfile* bounded = (struct bounded_vfile*)vfile;
+   if (!bounded || !bounded->destination || bounded->written > bounded->limit ||
+       size > bounded->limit - bounded->written ||
+       bounded->destination->write(bounded->destination, buffer, size, last_chunk))
+   {
+      return 1;
+   }
+   bounded->written += size;
+   return 0;
+}
+
+static int
+bounded_vfile_close(struct vfile* vfile)
+{
+   struct bounded_vfile* bounded = (struct bounded_vfile*)vfile;
+   int result = 0;
+   if (bounded && bounded->destination)
+   {
+      result = bounded->destination->close(bounded->destination);
+      free(bounded->destination);
+      bounded->destination = NULL;
+   }
+   return result;
+}
+
+static struct vfile*
+bounded_vfile_create(struct vfile* destination, uint64_t limit)
+{
+   struct bounded_vfile* bounded = calloc(1, sizeof(struct bounded_vfile));
+   if (!bounded)
+   {
+      return NULL;
+   }
+   bounded->super.type = destination->type;
+   memcpy(bounded->super.name, destination->name, sizeof(bounded->super.name));
+   bounded->super.write = bounded_vfile_write;
+   bounded->super.close = bounded_vfile_close;
+   bounded->destination = destination;
+   bounded->limit = limit;
+   return (struct vfile*)bounded;
+}
 
 static int
 source_file(char* path, struct stat* st)
@@ -212,10 +267,11 @@ write_all(int fd, char* buffer, size_t size)
 }
 
 static int
-decompress_walg_file(char* source, char* destination, int compression)
+decompress_walg_file(char* source, char* destination, int compression, uint64_t output_limit)
 {
    struct vfile* reader = NULL;
    struct vfile* writer = NULL;
+   struct vfile* bounded_writer = NULL;
    struct streamer* streamer = NULL;
    char buffer[32768];
    size_t size;
@@ -238,6 +294,12 @@ decompress_walg_file(char* source, char* destination, int compression)
    {
       goto done;
    }
+   bounded_writer = bounded_vfile_create(writer, output_limit);
+   if (!bounded_writer)
+   {
+      goto done;
+   }
+   writer = NULL;
    if (type == COMPRESSION_SERVER_LZ4)
    {
       pgmoneta_compressor_destroy(streamer->compressor);
@@ -247,11 +309,11 @@ decompress_walg_file(char* source, char* destination, int compression)
          goto done;
       }
    }
-   if (pgmoneta_streamer_add_destination(streamer, writer))
+   if (pgmoneta_streamer_add_destination(streamer, bounded_writer))
    {
       goto done;
    }
-   writer = NULL;
+   bounded_writer = NULL;
    while (!last_chunk)
    {
       if (reader->read(reader, buffer, sizeof(buffer), &size, &last_chunk) ||
@@ -264,6 +326,7 @@ decompress_walg_file(char* source, char* destination, int compression)
 done:
    pgmoneta_vfile_destroy(reader);
    pgmoneta_vfile_destroy(writer);
+   pgmoneta_vfile_destroy(bounded_writer);
    pgmoneta_streamer_destroy(streamer);
    if (result)
    {
@@ -697,7 +760,7 @@ copy_wal_segment(char* repository, char* data, char* name, uint64_t system_id,
          return 1;
       }
    }
-   else if (decompress_walg_file(source, destination, compression))
+   else if (decompress_walg_file(source, destination, compression, MAX_WAL_SEGMENT_SIZE))
    {
       return 1;
    }
