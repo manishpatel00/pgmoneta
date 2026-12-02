@@ -1141,6 +1141,13 @@ pgmoneta_migrate_walg(char* backup_id, char* server)
       }
       free(tablespace_map);
    }
+   if (!pgmoneta_art_contains_key(files, "PG_VERSION") ||
+       !pgmoneta_art_contains_key(files, "global/pg_control") ||
+       !pgmoneta_art_contains_key(files, "backup_label"))
+   {
+      pgmoneta_log_error("WAL-G backup is missing required PostgreSQL files");
+      goto done;
+   }
    if (extracted_size != expected_size)
    {
       pgmoneta_log_error("WAL-G backup contents are incomplete (%" PRIu64 " of %" PRIu64 " bytes)",

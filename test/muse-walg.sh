@@ -61,7 +61,16 @@ cleanup() {
    fi
    rm -rf "$temp"
 }
-trap cleanup EXIT HUP INT TERM
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+mkdir -p "$temp/no-walg"
+cat > "$temp/no-walg/wal-g" <<'SCRIPT'
+#!/bin/sh
+echo 'Production migration must not execute wal-g' >&2
+exit 99
+SCRIPT
+chmod 755 "$temp/no-walg/wal-g"
 
 mkdir -p "$source_data" "$source_socket" "$home" "$target" "$temp/workspace" "$temp/repo-lz4"
 "$pg_bin/initdb" -D "$source_data" -A trust -U "$pg_user" >/dev/null
@@ -101,7 +110,7 @@ CONFIG
 
 migrate() {
    configure_muse "$2"
-   "$muse" -c "$temp/muse.conf" -s "$1" -b "$3"
+   PATH="$temp/no-walg:$PATH" "$muse" -c "$temp/muse.conf" -s "$1" -b "$3"
 }
 
 wait_for_archive() {
@@ -334,7 +343,8 @@ log_path = $temp/cli.log
 CONFIG
 HOME="$home" "$admin" master-key -P "$pg_password" >/dev/null
 HOME="$home" "$admin" -f "$temp/users.conf" -U "$pg_user" -P "$pg_password" user add >/dev/null
-HOME="$home" "$pgmoneta" -c "$temp/pgmoneta.conf" -u "$temp/users.conf" >"$temp/pgmoneta.out" 2>&1 &
+HOME="$home" python3 -c 'import os, sys; os.setsid(); os.execv(sys.argv[1], sys.argv[1:])' \
+   "$pgmoneta" -c "$temp/pgmoneta.conf" -u "$temp/users.conf" >"$temp/pgmoneta.out" 2>&1 &
 pgmoneta_pid=$!
 attempt=0
 while [ "$attempt" -lt 60 ]; do
