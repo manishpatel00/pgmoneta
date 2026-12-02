@@ -1,0 +1,51 @@
+name: Validate optional test tooling
+on:
+  push:
+    branches: [codex/validate-1742-cmake]
+permissions:
+  contents: read
+jobs:
+  configure-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+      - name: Dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y cmake gcc make libev-dev libssl-dev libsystemd-dev zlib1g-dev libzstd-dev liblz4-dev libssh-dev libbz2-dev libarchive-dev libyaml-dev libncurses-dev check python3-docutils
+      - name: Disabled tests skip tooling discovery and test targets
+        run: |
+          cmake -S . -B build-off -DBUILD_TESTING=OFF -DDOCS=FALSE --trace-expand --trace-format=json-v1 2> /tmp/cmake-off-trace.jsonl
+          python3 - <<'PY'
+          import json, pathlib, subprocess
+          for line in pathlib.Path("/tmp/cmake-off-trace.jsonl").read_text().splitlines():
+              try:
+                  event = json.loads(line)
+              except ValueError:
+                  continue
+              assert not (event.get("cmd") == "find_package" and event.get("args", [""])[0] in {"Check", "Docker", "Podman"}), event
+          targets = subprocess.check_output(["cmake", "--build", "build-off", "--target", "help"], text=True)
+          assert "pgmoneta-test" not in targets
+          assert not pathlib.Path("build-off/CTestTestfile.cmake").exists()
+          print("Disabled test discovery and targets: PASS")
+          PY
+          cmake --build build-off --parallel 4
+      - name: Default test build remains enabled
+        run: |
+          cmake -S . -B build-default -DDOCS=FALSE
+          grep -q '^BUILD_TESTING:BOOL=ON$' build-default/CMakeCache.txt
+          cmake --build build-default --target pgmoneta-test --parallel 4
+          timeout 120 ./build-default/test/pgmoneta-test -m deque
+      - name: Missing Check still disables the test executable
+        run: |
+          cmake -S . -B build-no-check -DDOCS=FALSE -DBUILD_TESTING=ON -DCMAKE_DISABLE_FIND_PACKAGE_Check=TRUE
+          python3 - <<'PY'
+          import subprocess
+          targets = subprocess.check_output(["cmake", "--build", "build-no-check", "--target", "help"], text=True)
+          assert "pgmoneta-test" not in targets
+          print("Missing Check behavior: PASS")
+          PY
+          git diff --check HEAD^ HEAD
