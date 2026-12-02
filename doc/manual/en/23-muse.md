@@ -48,7 +48,7 @@ source_wal_dir = /home/haoranzhang/workspace/pgbackrest_repo/18-1
 
 ## Migration from WAL-G
 
-Use a local WAL-G repository containing a named full PostgreSQL 15 or later backup and its archived WAL. Install the PostgreSQL version of the `wal-g` executable on the migrator's `PATH`. Use the repository root as `source_data_dir`.
+Use a local WAL-G repository containing a named full PostgreSQL 15 or later backup and its archived WAL. WAL-G does not need to be installed on the migrator: pgmoneta reads the repository files directly. Use the repository root as `source_data_dir`.
 
 ```ini
 [muse]
@@ -60,6 +60,6 @@ source_data_dir = /srv/wal-g/primary
 pgmoneta-muse -c pgmoneta.conf -s primary -b base_000000010000000000000007
 ```
 
-Muse reads the full backup's WAL-G completion metadata and fetches each segment needed for recovery into the backup. The pgmoneta label uses the UTC backup start time. A missing segment fails the import before the backup becomes visible. An existing backup with the same label is preserved.
+Muse validates the backup's completion sentinel and metadata, extracts its LZ4- or Zstandard-compressed tar partitions, and imports the archived WAL needed through the backup's end LSN. The pgmoneta label uses the UTC backup start time. A missing segment or incomplete archive fails the import before the backup becomes visible. An existing backup with the same label is preserved.
 
-This mode supports a single timeline and the default tablespace layout. Incremental chains, tablespace relocation and migration of WAL beyond the end of the backup are outside its scope.
+This mode supports named full backups, unencrypted local file repositories, a single timeline, and the default tablespace layout. Incremental backups, encrypted source repositories, tablespace relocation, and migration of WAL beyond the end of the backup are not supported.
