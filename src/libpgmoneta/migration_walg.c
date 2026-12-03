@@ -438,7 +438,7 @@ extract_tar(char* archive_path, char* data, int compression, uint64_t expected_s
             goto done;
          }
          fd = -1;
-         if (pgmoneta_art_insert(files, relative, (uintptr_t) true, ValueBool))
+         if (pgmoneta_art_insert(files, relative, (uintptr_t)true, ValueBool))
          {
             goto done;
          }
